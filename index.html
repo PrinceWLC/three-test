@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Щелкунчик — 3D схема</title>
+<style>
+/* VOICE: рабочая техническая схема для просчёта, спокойная и точная
+   IDEA: макет сцены театра, который можно покрутить в руках
+   PICTURE: весь экран — 3D-зал, экраны светятся одним кадром
+   COLOUR and TYPE: тёмный зал #0d0f14, бордо кресел, ледяной голубой свет экранов #7fd3ff, системный шрифт
+   LAYOUT: сцена на весь экран, сверху ряд кнопок видов, снизу раскрывающаяся спецификация */
+:root{color-scheme:dark;--bg:#0d0f14;--ink:#e9edf3;--mut:#9aa4b2;--acc:#7fd3ff;--pan:rgba(16,19,26,.92)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.top{position:fixed;top:0;left:0;right:0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:linear-gradient(var(--bg),rgba(13,15,20,0));pointer-events:none}
+.top>*{pointer-events:auto}
+h1{font-size:17px;margin:0 8px 0 0;font-weight:650;white-space:nowrap}
+.grp{display:flex;gap:4px;background:rgba(255,255,255,.06);border-radius:10px;padding:3px}
+button{font:inherit;font-size:14px;color:var(--ink);background:transparent;border:0;border-radius:8px;padding:0 12px;min-height:38px;cursor:pointer;white-space:nowrap}
+button.on{background:var(--acc);color:#071018;font-weight:600}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+details{position:fixed;left:12px;bottom:12px;max-width:min(440px,calc(100vw - 24px));max-height:60vh;overflow:auto;background:var(--pan);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 14px}
+summary{cursor:pointer;font-weight:600;min-height:28px;display:flex;align-items:center}
+details h3{font-size:14px;margin:12px 0 4px;color:var(--acc);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.06);vertical-align:top}
+td:last-child{text-align:right;white-space:nowrap;padding-left:10px}
+ul{margin:4px 0;padding-left:18px;color:var(--mut);font-size:13.5px}
+.hint{position:fixed;right:12px;bottom:12px;color:var(--mut);font-size:13px;background:var(--pan);padding:6px 10px;border-radius:8px}
+@media(max-width:600px){h1{width:100%}.hint{display:none}button{padding:0 10px;font-size:13px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="top">
+  <h1>«Щелкунчик», театр «Маска»</h1>
+  <div class="grp" id="views">
+    <button data-v="hall" class="on">Из зала</button>
+    <button data-v="top">Сверху</button>
+    <button data-v="side">Сбоку</button>
+    <button data-v="stage">Со сцены</button>
+  </div>
+  <div class="grp" id="widths">
+    <button data-w="3" class="on">Экраны 3 м</button>
+    <button data-w="2">2 м</button>
+  </div>
+  <div class="grp">
+    <button id="beams" class="on">Лучи</button>
+    <button id="labels" class="on">Подписи</button>
+  </div>
+</div>
+
+<details id="spec">
+  <summary>Спецификация и допущения</summary>
+  <h3>LED-экраны, кулисы 2 и 3 плана</h3>
+  <table id="ledtab"></table>
+  <h3>Проекция</h3>
+  <table>
+    <tr><td>Лазерные проекторы 7000 лм (аренда), засветка портальных стен</td><td>2 шт.</td></tr>
+    <tr><td>Проектор площадки, по центру зала</td><td>1 шт.</td></tr>
+  </table>
+  <h3>Допущения модели</h3>
+  <ul>
+    <li>Масштаб снят со схемы по размеру экрана 3 м: зал около 22 × 21 м, глубина сцены около 7,4 м.</li>
+    <li>Высота сцены 1 м, портал 8 м, колосники 12 м — типовые значения, нужно сверить с театром.</li>
+    <li>Экраны стоят на планшете сцены, углы поворота взяты со схемы.</li>
+    <li>Подъём в амфитеатр — по боковым проходам: марш из партера (ступень 17 см) и по две ступени на каждый ряд, по схеме. По верху стены — ограждение.</li>
+    <li>Амфитеатр начинается за стеной-барьером 2,2 м, подъём ряда 0,35 м. Проекторы стоят на стене: луч проходит над головами партера и не перекрывает обзор амфитеатру.</li>
+    <li>Шаг пикселя ≈ 2,98 мм (кабинет 500 × 500 мм, 168 × 168 px) — выведен из разрешения 672 × 2352 в ТЗ.</li>
+    <li>Тёмная полоса у задника есть на схеме, но не в ТЗ — показана серым, уточнить.</li>
+    <li>Вес — ориентир 7,5 кг на кабинет без подвеса и рам.</li>
+  </ul>
+</details>
+<div class="hint">Вращать — палец/мышь, зум — щипок/колесо</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const S = 0.037;                       // метров на пиксель схемы
+const X = px => (px - 723) * S;        // ось сцены — центр
+const Z = py => (py - 265) * S;        // 0 = линия портала, минус — сцена, плюс — зал
+const STAGE_H = 1.0, PORTAL_H = 8, FLY_H = 12, LED_H = 7;
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0f14);
+scene.fog = new THREE.Fog(0x0d0f14, 40, 90);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xb8c4d8, 0x1a1410, 0.55));
+const key = new THREE.DirectionalLight(0xffffff, 0.45); key.position.set(-8, 20, 14); scene.add(key);
+
+const mat = c => new THREE.MeshStandardMaterial({color:c, roughness:.85});
+function box(w,h,d,x,y,z,m,rotY=0){
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m);
+  b.position.set(x,y,z); b.rotation.y = rotY; scene.add(b); return b;
+}
+
+// ---------- зал и коробка ----------
+const xL = X(424), xR = X(1022), zB = Z(64), zF = Z(630);
+const W = xR - xL;
+const wallM = new THREE.MeshStandardMaterial({color:0x262a33, roughness:.9, transparent:true, opacity:.55});
+box(W, .05, zF - zB, (xL+xR)/2, -.025, (zB+zF)/2, mat(0x2a2320));               // пол зала
+box(W, STAGE_H, -zB, (xL+xR)/2, STAGE_H/2, zB/2, mat(0x3a3632));                // планшет сцены
+box(X(965)-X(480), STAGE_H*.5, Z(292), (X(480)+X(965))/2, STAGE_H*.25, Z(292)/2, mat(0x34302c)); // ступень авансцены
+box(.04, .01, -zB, 0, STAGE_H+.006, zB/2, new THREE.MeshBasicMaterial({color:0xd04040}));        // ось сцены
+box(W, FLY_H, .3, (xL+xR)/2, FLY_H/2, zB-.15, wallM);                           // задняя стена сцены
+[xL-.15, xR+.15].forEach(x=>{
+  box(.3, FLY_H, -zB, x, FLY_H/2, zB/2, wallM);                                  // стены сцены
+  box(.3, PORTAL_H, zF, x, PORTAL_H/2, zF/2, wallM);                             // стены зала
+});
+// задняя стена зала с проёмом входа
+box(X(690)-xL, PORTAL_H*.6, .3, (xL+X(690))/2, PORTAL_H*.3, zF+.15, wallM);
+box(xR-X(755), PORTAL_H*.6, .3, (X(755)+xR)/2, PORTAL_H*.3, zF+.15, wallM);
+// портальные стены и падуга
+const portalM = mat(0x4a4f5c);
+const pL = [xL, X(550)], pR = [X(880), xR];
+[pL, pR].forEach(([a,b])=> box(b-a, PORTAL_H+4, .4, (a+b)/2, (PORTAL_H+4)/2, .2, portalM));
+box(pR[0]-pL[1], 4, .4, 0, PORTAL_H+2, .2, portalM);
+// карманы / стеллажи по схеме
+[[455,500],[945,990]].forEach(([a,b])=> box(X(b)-X(a), 2.4, Z(250)-Z(105), (X(a)+X(b))/2, STAGE_H+1.2, (Z(105)+Z(250))/2, mat(0x5a4a34)));
+// тёмный элемент у задника (уточнить)
+box(X(836)-X(614), 6, .15, (X(614)+X(836))/2, STAGE_H+3, Z(82), mat(0x15171c));
+
+// ---------- кресла ----------
+function rounded(w,h,r){ const sh=new THREE.Shape(), x=-w/2, y=-h/2;
+  sh.moveTo(x+r,y); sh.lineTo(x+w-r,y); sh.quadraticCurveTo(x+w,y,x+w,y+r); sh.lineTo(x+w,y+h-r);
+  sh.quadraticCurveTo(x+w,y+h,x+w-r,y+h); sh.lineTo(x+r,y+h); sh.quadraticCurveTo(x,y+h,x,y+h-r);
+  sh.lineTo(x,y+r); sh.quadraticCurveTo(x,y,x+r,y); return sh; }
+function pad(w,h,t,r){ const g=new THREE.ExtrudeGeometry(rounded(w-.04,h-.04,r),{depth:t-.04,bevelEnabled:true,bevelSize:.02,bevelThickness:.02,bevelSegments:3,curveSegments:6}); g.center(); return g; }
+// детали кресла: подушка, спинка, боковина с подлокотником
+const cushionG = pad(.46,.46,.11,.06); cushionG.rotateX(-Math.PI/2); cushionG.rotateX(-.06); cushionG.translate(0,.46,-.03);
+const backG = pad(.46,.66,.09,.08); backG.rotateX(.2); backG.translate(0,.84,.24);
+const sideG = new THREE.BoxGeometry(.05,.6,.48); sideG.translate(-.27,.3,.04);
+const armG  = new THREE.BoxGeometry(.07,.045,.46); armG.translate(-.27,.64,.01);
+const plinthG = new THREE.BoxGeometry(.4,.36,.36); plinthG.translate(0,.2,.05);
+const fabric = new THREE.MeshStandardMaterial({color:0x951d2e, roughness:.95});
+const fabricDark = new THREE.MeshStandardMaterial({color:0x7a1626, roughness:.95});
+const wood = new THREE.MeshStandardMaterial({color:0x3a2a20, roughness:.55});
+const metal = new THREE.MeshStandardMaterial({color:0x1d1e22, roughness:.6, metalness:.4});
+const rows = [];
+[325,345,365,385,405,428].forEach(y=>rows.push([y,500,945]));
+[456,477,498,519,540,561].forEach(y=>rows.push([y,483,965]));
+let n = 0; rows.forEach(([,a,b])=> n += Math.floor((b-a)/14.6)+2);
+const parts = [[cushionG,fabric],[backG,fabricDark],[sideG,wood],[armG,wood],[plinthG,metal]]
+  .map(([g,m])=>{ const im = new THREE.InstancedMesh(g,m,n); im.count = 0; scene.add(im); return im; });
+const m4 = new THREE.Matrix4();
+const WALL_H = 2.2, STEP = 0.35;          // стена-барьер и подъём рядов амфитеатра (допущение)
+const riseOf = r => r >= 6 ? WALL_H + (r-6)*STEP : 0;
+function put(x,y,z,which){ m4.makeTranslation(x,y,z); which.forEach(k=>{ const im=parts[k]; im.setMatrixAt(im.count++, m4); }); }
+rows.forEach(([y,a,b],r)=>{
+  const rise = riseOf(r); let last = a;
+  for(let px=a; px<=b; px+=14.6){ put(X(px), rise, Z(y), [0,1,2,3,4]); last = px; }
+  put(X(last)+.54, rise, Z(y), [2,3]);   // закрывающая боковина в конце ряда
+  if(r >= 6) box(X(968)-X(481), rise, 21*S+.02, (X(481)+X(968))/2, rise/2, Z(y), mat(0x2f2723)); // ступени амфитеатра
+});
+parts.forEach(im=> im.instanceMatrix.needsUpdate = true);
+// площадка за последним рядом и лестницы вниз ко входу
+const topH = riseOf(11);
+box(X(1008)-X(438), topH, Z(578)-Z(571), (X(438)+X(1008))/2, topH/2, (Z(571)+Z(578))/2, mat(0x2f2723));
+[[490,615],[835,955]].forEach(([a,b])=>{
+  const steps = 12, d = (zF - Z(578))/steps;
+  for(let s=0;s<steps;s++){ const h = topH*(1 - s/steps);
+    box(X(b)-X(a), h, d, (X(a)+X(b))/2, h/2, Z(578)+d*(s+.5), mat(0x5a4a34)); }
+});
+// стена-барьер между партером и амфитеатром — за ней стоят проекторы
+const wallX1 = X(481), wallX2 = X(968), wallZ = Z(437)+.12;
+box(wallX2-wallX1, WALL_H, .25, (wallX1+wallX2)/2, WALL_H/2, wallZ, mat(0x3d424d));
+// ограждение по верху стены
+const railM = new THREE.MeshStandardMaterial({color:0xb9a27a, roughness:.4, metalness:.6});
+box(wallX2-wallX1, .05, .05, (wallX1+wallX2)/2, WALL_H+1, wallZ, railM);
+for(let x=wallX1+.1; x<=wallX2; x+=1.5) box(.04, 1, .04, x, WALL_H+.5, wallZ, railM);
+// боковые проходы-лестницы: из партера на амфитеатр и вверх по рядам
+const stairLabels = [];
+const stairM = mat(0x4a3d33), RISE = .17, TREAD = .28;
+[[438,481],[968,1008]].forEach(([a,b])=>{
+  const w = X(b)-X(a), cx = (X(a)+X(b))/2, inner = a===438 ? X(b) : X(a);
+  const zEnd = Z(456) - 21*S/2, steps = Math.ceil(WALL_H/RISE), zStart = zEnd - steps*TREAD;
+  for(let k=0;k<steps;k++){ const h = Math.min(WALL_H, RISE*(k+1));
+    box(w, h, TREAD, cx, h/2, zStart + TREAD*(k+.5), stairM); }
+  // перила марша
+  const len = Math.hypot(steps*TREAD, WALL_H), rail = box(.05,.05,len, inner, WALL_H/2+.95, (zStart+zEnd)/2, railM);
+  rail.rotation.x = -Math.atan2(WALL_H, steps*TREAD);
+  [zStart+.1, zEnd].forEach((z,k)=> box(.04, .95, .04, inner, (k?WALL_H:0)+.475, z, railM));
+  // по рядам амфитеатра — по две ступени на ряд
+  for(let r=6;r<=11;r++){
+    const zc = Z(rows[r][0]), d = 21*S+.02, hi = riseOf(r), lo = r===6 ? hi : hi - STEP/2;
+    box(w, lo, d/2, cx, lo/2, zc - d/4, stairM);
+    box(w, hi, d/2, cx, hi/2, zc + d/4, stairM);
+  }
+  stairLabels.push([cx, WALL_H+1.6, zEnd-1.2]);
+});
+
+// ---------- LED-экраны: один кадр на 4 экрана ----------
+const ledDefs = [[453,247,528,214],[480,182,557,150],[792,150,868,180],[806,214,880,245]]; // слева направо
+function makeFrame(){
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 600;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0,0,0,600);
+  gr.addColorStop(0,'#0a1e4a'); gr.addColorStop(.6,'#2a6fb5'); gr.addColorStop(1,'#cfefff');
+  g.fillStyle = gr; g.fillRect(0,0,1024,600);
+  g.fillStyle = 'rgba(255,255,255,.9)';
+  let seed = 7; const rnd = ()=> (seed = (seed*16807)%2147483647)/2147483647;
+  for(let k=0;k<260;k++){ g.beginPath(); g.arc(rnd()*1024, rnd()*600, rnd()*3+1, 0, 7); g.fill(); }
+  g.fillStyle = '#e9f7ff'; g.beginPath(); g.moveTo(0,600);
+  for(let x=0;x<=1024;x+=64) g.lineTo(x, 470 - Math.abs(Math.sin(x*.012))*120);
+  g.lineTo(1024,600); g.fill();
+  return c;
+}
+const frame = new THREE.CanvasTexture(makeFrame());
+const ledGroup = new THREE.Group(); scene.add(ledGroup);
+const ledLabels = [];
+function buildLED(w){
+  ledGroup.clear();
+  ledDefs.forEach(([x1,y1,x2,y2],k)=>{
+    const cx = (X(x1)+X(x2))/2, cz = (Z(y1)+Z(y2))/2;
+    const ang = Math.atan2(-(Z(y2)-Z(y1)), X(x2)-X(x1));
+    const tex = frame.clone(); tex.needsUpdate = true;
+    tex.repeat.set(.25, 1); tex.offset.set(k*.25, 0);
+    const face = new THREE.MeshBasicMaterial({map:tex});
+    const back = mat(0x111214);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, LED_H, .12), [back,back,back,back,face,back]);
+    m.position.set(cx, STAGE_H + LED_H/2, cz); m.rotation.y = ang;
+    ledGroup.add(m);
+    const glow = new THREE.PointLight(0x7fc4ff, .5, 9); glow.position.set(cx, STAGE_H+3, cz+1.5); ledGroup.add(glow);
+  });
+  renderSpec(w);
+}
+
+// ---------- проекторы и лучи ----------
+const beamGroup = new THREE.Group(); scene.add(beamGroup);
+const projH = WALL_H + .2;               // проектор стоит на стене-барьере, ниже линии взгляда амфитеатра
+function projector(px, py, color, size){
+  const p = new THREE.Vector3(X(px), projH, Z(437));
+  box(size, .4, size*.8, p.x, p.y, p.z, mat(color));
+  return p;
+}
+function beam(from, corners, color){
+  const pos = [];
+  for(let k=0;k<4;k++){ const a = corners[k], b = corners[(k+1)%4];
+    pos.push(from.x,from.y,from.z, a.x,a.y,a.z, b.x,b.y,b.z); }
+  pos.push(...[0,1,2,0,2,3].flatMap(k=>[corners[k].x,corners[k].y,corners[k].z]));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  beamGroup.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({color, transparent:true, opacity:.13, side:THREE.DoubleSide, depthWrite:false})));
+  const edges = corners.flatMap(c=>[from.x,from.y,from.z,c.x,c.y,c.z]);
+  const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edges,3));
+  beamGroup.add(new THREE.LineSegments(eg, new THREE.LineDashedMaterial({color, dashSize:.3, gapSize:.2})).computeLineDistances());
+}
+const rect = (x1,x2,z,y1=STAGE_H,y2=PORTAL_H+2)=>[new THREE.Vector3(x1,y1,z),new THREE.Vector3(x2,y1,z),new THREE.Vector3(x2,y2,z),new THREE.Vector3(x1,y2,z)];
+const pLeft  = projector(481, 426, 0x111111, .6);
+const pRight = projector(964, 426, 0x111111, .6);
+const pMid   = projector(722, 422, 0xa0703a, .9);
+beam(pLeft,  rect(X(435), X(550), .42), 0x4fe0d0);
+beam(pRight, rect(X(896), X(1010), .42), 0x4fe0d0);
+beam(pMid,   rect(X(490), X(940), Z(190), STAGE_H, STAGE_H+7), 0xd9a25a);
+
+// ---------- подписи ----------
+const labelGroup = new THREE.Group(); scene.add(labelGroup);
+function label(text, x, y, z, sub){
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = 512; c.height = sub ? 150 : 96;
+  g.fillStyle = 'rgba(13,15,20,.85)'; g.beginPath(); g.roundRect ? g.roundRect(0,0,512,c.height,24) : g.rect(0,0,512,c.height); g.fill();
+  g.fillStyle = '#ffffff'; g.font = '600 44px system-ui,sans-serif'; g.textAlign = 'center'; g.fillText(text, 256, 62);
+  if(sub){ g.fillStyle = '#9fd8ff'; g.font = '36px system-ui,sans-serif'; g.fillText(sub, 256, 120); }
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), depthTest:false}));
+  sp.position.set(x,y,z); sp.scale.set(3.2, 3.2*c.height/512, 1); sp.renderOrder = 10;
+  labelGroup.add(sp);
+}
+label('LED 1–2', X(505), STAGE_H+LED_H+1, Z(200), 'кулисы 2–3 плана');
+label('LED 3–4', X(840), STAGE_H+LED_H+1, Z(200), 'кулисы 2–3 плана');
+label('Проектор 7000 лм', pLeft.x, projH+1.1, pLeft.z, 'аренда');
+label('Проектор 7000 лм', pRight.x, projH+1.1, pRight.z, 'аренда');
+label('Проектор', pMid.x, projH+1.1, pMid.z, 'в наличии');
+stairLabels.forEach(([x,y,z])=>label('Лестница', x, y, z));
+label('Стена-барьер', X(600), WALL_H+1, Z(437), 'партер / амфитеатр');
+label('Портал', X(490), PORTAL_H+3, .6);
+label('Портал', X(955), PORTAL_H+3, .6);
+label('Задник?', 0, STAGE_H+6.6, Z(82), 'уточнить');
+
+// ---------- спецификация ----------
+function renderSpec(w){
+  const cabW = w/0.5, cabH = LED_H/0.5, cab = cabW*cabH;
+  const pxW = cabW*168, pxH = cabH*168;
+  const rowsSpec = [
+    ['Экранов', '4 шт.'],
+    ['Размер одного', `${w} × ${LED_H} м`],
+    ['Площадь всего', `${4*w*LED_H} м²`],
+    ['Кабинетов 500 × 500', `${cab} × 4 = ${cab*4}`],
+    ['Разрешение одного', `${pxW} × ${pxH} px`],
+    ['Общий кадр на 4 экрана', `${pxW*4} × ${pxH} px`],
+    ['Вес полотна (ориентир)', `≈ ${Math.round(cab*4*7.5)} кг`]
+  ];
+  document.getElementById('ledtab').innerHTML = rowsSpec.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+}
+
+// ---------- виды ----------
+const views = {
+  hall:  {p:[0, 4.1, Z(498)], t:[0, 4, Z(180)]},
+  top:   {p:[0, 34, 3.2],     t:[0, 0, 3]},
+  side:  {p:[-24, 7, 2],      t:[0, 4, 1]},
+  stage: {p:[0, 4.5, Z(110)], t:[0, 1.5, Z(480)]}
+};
+let anim = null;
+function go(v){
+  const d = views[v]; anim = {t:0, p0:camera.position.clone(), t0:controls.target.clone(),
+    p1:new THREE.Vector3(...d.p), t1:new THREE.Vector3(...d.t)};
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) anim.t = 1;
+}
+camera.position.set(...views.hall.p); controls.target.set(...views.hall.t);
+
+function seg(id, attr, fn){
+  const g = document.getElementById(id);
+  g.addEventListener('click', e=>{
+    const b = e.target.closest('button'); if(!b) return;
+    g.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
+    fn(b.dataset[attr]);
+  });
+}
+seg('views','v', go);
+seg('widths','w', w=>buildLED(+w));
+['beams','labels'].forEach(id=>{
+  const b = document.getElementById(id), grp = id==='beams' ? beamGroup : labelGroup;
+  b.addEventListener('click', ()=>{ grp.visible = !grp.visible; b.classList.toggle('on', grp.visible); });
+});
+if(innerWidth > 900) document.getElementById('spec').open = true;
+
+buildLED(3);
+
+function resize(){
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w/h;
+  camera.fov = w < h ? 70 : 55; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+(function loop(){
+  if(anim){
+    anim.t = Math.min(1, anim.t + .035);
+    const e = anim.t<.5 ? 2*anim.t*anim.t : 1-(-2*anim.t+2)**2/2;
+    camera.position.lerpVectors(anim.p0, anim.p1, e);
+    controls.target.lerpVectors(anim.t0, anim.t1, e);
+    if(anim.t >= 1) anim = null;
+  }
+  controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})();
+}
+</script>
+</body>
+</html>
